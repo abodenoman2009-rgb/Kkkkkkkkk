@@ -1,0 +1,307 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidAppearance(app) {
+      return app is map
+        && app.keys().hasAll([
+          'primaryColor', 'secondaryColor', 'accentColor', 'eyeColor',
+          'outfitStyle', 'accessoryStyle', 'ecoMode'
+        ])
+        && app.keys().hasOnly([
+          'primaryColor', 'secondaryColor', 'accentColor', 'eyeColor',
+          'outfitStyle', 'accessoryStyle', 'ecoMode'
+        ])
+        && app.primaryColor is string && app.primaryColor.size() == 7
+        && app.secondaryColor is string && app.secondaryColor.size() == 7
+        && app.accentColor is string && app.accentColor.size() == 7
+        && app.eyeColor is string && app.eyeColor.size() == 7
+        && app.outfitStyle in ['classic', 'hoodie', 'space_vest', 'cape']
+        && app.accessoryStyle in ['antenna', 'beanie', 'headphones', 'crown']
+        && app.ecoMode is bool;
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'saveConversations', 'voicePreset',
+          'speechRate', 'speechPitch', 'speechTone', 'languageCode',
+          'dialectCode', 'robotAppearance', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'saveConversations', 'voicePreset',
+          'speechRate', 'speechPitch', 'speechTone', 'languageCode',
+          'dialectCode', 'robotAppearance', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128
+        && data.email is string && data.email.size() <= 160
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 80))
+        && data.saveConversations is bool
+        && data.voicePreset in ['child_boy', 'child_girl', 'youth', 'man', 'woman', 'formal', 'radio']
+        && (data.speechRate is float || data.speechRate is int)
+        && data.speechRate >= 0.65 && data.speechRate <= 1.6
+        && (data.speechPitch is float || data.speechPitch is int)
+        && data.speechPitch >= 0.65 && data.speechPitch <= 1.5
+        && data.speechTone in ['playful', 'warm', 'neutral', 'formal', 'energetic']
+        && data.languageCode is string && data.languageCode.size() >= 1 && data.languageCode.size() <= 16
+        && data.dialectCode is string && data.dialectCode.size() >= 1 && data.dialectCode.size() <= 24
+        && isValidAppearance(data.robotAppearance)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProfile(data) {
+      return data.keys().hasAll(['uid', 'fullName', 'avatarUrl', 'bio', 'timezone', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'fullName', 'avatarUrl', 'bio', 'timezone', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128
+        && data.fullName is string && data.fullName.size() <= 80
+        && data.avatarUrl is string && data.avatarUrl.size() <= 500
+        && data.bio is string && data.bio.size() <= 400
+        && data.timezone is string && data.timezone.size() >= 1 && data.timezone.size() <= 64
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll(['uid', 'title', 'dialect', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'title', 'dialect', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.dialect is string && data.dialect.size() >= 1 && data.dialect.size() <= 24
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMessage(data, conversationId) {
+      return data.keys().hasAll(['uid', 'conversationId', 'role', 'content', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'conversationId', 'role', 'content', 'animation', 'dialectUsed', 'createdAt'])
+        && data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128
+        && data.conversationId is string && data.conversationId == conversationId && data.conversationId.size() <= 128
+        && data.role in ['user', 'assistant']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 4000
+        && (!('animation' in data) || (data.animation is string && data.animation.size() <= 32))
+        && (!('dialectUsed' in data) || (data.dialectUsed is string && data.dialectUsed.size() <= 24))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMemory(data) {
+      return data.keys().hasAll(['uid', 'fact', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'fact', 'createdAt'])
+        && data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128
+        && data.fact is string && data.fact.size() >= 1 && data.fact.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    function isValidContact(data) {
+      return data.keys().hasAll(['uid', 'name', 'relationship', 'phone', 'email', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'relationship', 'phone', 'email', 'notes', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.relationship is string && data.relationship.size() <= 60
+        && data.phone is string && data.phone.size() <= 40
+        && data.email is string && data.email.size() <= 120
+        && data.notes is string && data.notes.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['uid', 'type', 'title', 'body', 'isRead', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'type', 'title', 'body', 'isRead', 'createdAt'])
+        && data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128
+        && data.type is string && data.type.size() >= 1 && data.type.size() <= 32
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.body is string && data.body.size() <= 500
+        && data.isRead is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidActivity(data) {
+      return data.keys().hasAll(['uid', 'action', 'details', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'action', 'details', 'createdAt'])
+        && data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 80
+        && data.details is string && data.details.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    // Connection check document (read-only ping)
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'saveConversations', 'voicePreset',
+          'speechRate', 'speechPitch', 'speechTone', 'languageCode',
+          'dialectCode', 'robotAppearance', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      match /profile/{profileId} {
+        allow get: if isValidId(userId) && profileId == 'main' && isOwner(userId);
+        allow create: if isValidId(userId)
+          && profileId == 'main'
+          && isOwner(userId)
+          && isValidProfile(incoming())
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && profileId == 'main'
+          && isOwner(userId)
+          && isValidProfile(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'avatarUrl', 'bio', 'timezone', 'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+
+      match /conversations/{conversationId} {
+        allow get: if isValidId(userId) && isValidId(conversationId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId)
+          && isValidId(conversationId)
+          && isOwner(userId)
+          && isValidConversation(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(conversationId)
+          && isOwner(userId)
+          && isValidConversation(incoming())
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'dialect', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(conversationId) && isOwner(userId);
+
+        match /messages/{messageId} {
+          allow get: if isValidId(userId)
+            && isValidId(conversationId)
+            && isValidId(messageId)
+            && isOwner(userId)
+            && get(/databases/$(database)/documents/users/$(userId)/conversations/$(conversationId)).data.uid == request.auth.uid;
+          allow list: if isValidId(userId)
+            && isValidId(conversationId)
+            && isOwner(userId);
+          allow create: if isValidId(userId)
+            && isValidId(conversationId)
+            && isValidId(messageId)
+            && isOwner(userId)
+            && isValidMessage(incoming(), conversationId)
+            && incoming().createdAt == request.time
+            && exists(/databases/$(database)/documents/users/$(userId)/conversations/$(conversationId))
+            && get(/databases/$(database)/documents/users/$(userId)/conversations/$(conversationId)).data.uid == request.auth.uid;
+          allow update: if false;
+          allow delete: if isValidId(userId)
+            && isValidId(conversationId)
+            && isValidId(messageId)
+            && isOwner(userId);
+        }
+      }
+
+      match /memories/{memoryId} {
+        allow get: if isValidId(userId) && isValidId(memoryId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId)
+          && isValidId(memoryId)
+          && isOwner(userId)
+          && isValidMemory(incoming())
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(memoryId) && isOwner(userId);
+      }
+
+      match /contacts/{contactId} {
+        allow get: if isValidId(userId) && isValidId(contactId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId)
+          && isValidId(contactId)
+          && isOwner(userId)
+          && isValidContact(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(contactId)
+          && isOwner(userId)
+          && isValidContact(incoming())
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'relationship', 'phone', 'email', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(contactId) && isOwner(userId);
+      }
+
+      match /notifications/{notificationId} {
+        allow get: if isValidId(userId) && isValidId(notificationId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId)
+          && isValidId(notificationId)
+          && isOwner(userId)
+          && isValidNotification(incoming())
+          && incoming().createdAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(notificationId)
+          && isOwner(userId)
+          && isValidNotification(incoming())
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+        allow delete: if isValidId(userId) && isValidId(notificationId) && isOwner(userId);
+      }
+
+      match /activities/{activityId} {
+        allow get: if isValidId(userId) && isValidId(activityId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId)
+          && isValidId(activityId)
+          && isOwner(userId)
+          && isValidActivity(incoming())
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(activityId) && isOwner(userId);
+      }
+    }
+  }
+}
